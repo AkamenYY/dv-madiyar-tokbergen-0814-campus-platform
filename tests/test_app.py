@@ -86,3 +86,19 @@ def test_secrets_from_files(tmp_path, monkeypatch):
     assert s.secret_key == GOOD_KEY
     assert s.db_url == "postgresql+psycopg://app_rw:p%40ss%2Fword@db:5432/campus"
     assert s.db_engine == "postgresql"
+
+
+def test_password_policy_variant(monkeypatch, tmp_path):
+    """Variant policy: at least 13 characters, symbol NOT required."""
+    assert check_password("NoSymbolPass13", min_length=13, require_symbol=False)["ok"] is True
+    assert check_password("NoSymbolPass13", min_length=13, require_symbol=True)["ok"] is False
+    assert check_password("Short1Passwd", min_length=13, require_symbol=False)["ok"] is False  # 12 chars
+    monkeypatch.setenv("SECRET_KEY", GOOD_KEY)
+    monkeypatch.setenv("DB_URL", "sqlite://")
+    monkeypatch.setenv("BUCKET", str(tmp_path / "uploads"))
+    monkeypatch.setenv("PASSWORD_MIN_LENGTH", "13")
+    monkeypatch.setenv("PASSWORD_REQUIRE_SYMBOL", "false")
+    with TestClient(create_app()) as c:
+        r = c.post("/api/admin/check-password", json={"password": "GuestLecture2026"}).json()
+        assert r["ok"] is True and r["min_length"] == 13 and r["require_symbol"] is False
+        assert c.post("/api/admin/check-password", json={"password": "guestlecture"}).json()["ok"] is False
