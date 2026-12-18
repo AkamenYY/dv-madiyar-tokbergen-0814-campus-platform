@@ -1,0 +1,130 @@
+# ClickHouse analytics side-store (variant: clickhouse_required = yes).
+# The app inserts one event per write; Grafana reads them as grafana_ro (read-only user).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clickhouse-init
+data:
+  01-init.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    clickhouse client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --multiquery <<SQL
+    CREATE TABLE IF NOT EXISTS campus.events (
+        ts       DateTime64(3, 'UTC'),
+        action   LowCardinality(String),
+        item_id  UInt64,
+        owner    String
+    ) ENGINE = MergeTree ORDER BY (ts, action);
+    CREATE USER IF NOT EXISTS grafana_ro IDENTIFIED WITH sha256_password BY '$CLICKHOUSE_GRAFANA_PASSWORD'
+        SETTINGS readonly = 2; -- read-only data, but the Grafana plugin may set query settings
+    GRANT SELECT ON campus.* TO grafana_ro;
+    SQL
+    echo "clickhouse init done"
+  low-memory.xml: |
+    <clickhouse>
+      <max_server_memory_usage_to_ram_ratio>0.6</max_server_memory_usage_to_ram_ratio>
+      <mark_cache_size>268435456</mark_cache_size>
+      <logger><level>warning</level></logger>
+    </clickhouse>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickhouse
+  labels:
+    app.kubernetes.io/name: clickhouse
+spec:
+  selector:
+    app.kubernetes.io/name: clickhouse
+  ports:
+    - name: http
+      port: 8123
+    - name: native
+      port: 9000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickhouse
+  labels:
+    app.kubernetes.io/name: clickhouse
+spec:
+  serviceName: clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickhouse
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        campus/role: data
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:25.3
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: CLICKHOUSE_DB
+              value: campus
+            - name: CLICKHOUSE_USER
+              value: analytics
+            - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
+              value: "1"
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom: { secretKeyRef: { name: clickhouse-secrets, key: CLICKHOUSE_PASSWORD } }
+            - name: CLICKHOUSE_GRAFANA_PASSWORD
+              valueFrom: { secretKeyRef: { name: clickhouse-secrets, key: CLICKHOUSE_GRAFANA_PASSWORD } }
+          ports:
+            - name: http
+              containerPort: 8123
+            - name: native
+              containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d/01-init.sh
+              subPath: 01-init.sh
+            - name: init
+              mountPath: /etc/clickhouse-server/config.d/low-memory.xml
+              subPath: low-memory.xml
+      volumes:
+        - name: init
+          configMap:
+            name: clickhouse-init
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 5Gi

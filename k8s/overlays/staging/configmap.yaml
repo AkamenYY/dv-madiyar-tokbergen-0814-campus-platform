@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: campus-app-config
+data:
+  APP_NAME: "Guest Lectures (staging)"
+  APP_OWNER: "Madiyar Tokbergen"
+  APP_VERSION: "APP_VERSION_VALUE"
+  GIT_SHA: "GIT_SHA_VALUE"
+  DB_URL: "sqlite:////data/campus.db"
+  STORAGE_BACKEND: "local"
+  BUCKET: "/data/uploads"
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  PASSWORD_MIN_LENGTH: "13"
+  PASSWORD_REQUIRE_SYMBOL: "false"
+  SECRET_KEY_FILE: "/run/secrets/campus/SECRET_KEY"

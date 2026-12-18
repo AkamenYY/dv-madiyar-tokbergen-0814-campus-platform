@@ -1,0 +1,9 @@
+# Data layer (production only): self-hosted MySQL + ClickHouse on the PRIVATE node
+# (label campus/role=data), plus the scheduled backup to S3.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - externalsecrets.yaml
+  - mysql.yaml
+  - clickhouse.yaml
+  - backup-cronjob.yaml
