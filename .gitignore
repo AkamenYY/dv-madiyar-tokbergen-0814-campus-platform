@@ -18,3 +18,5 @@ data/
 # keys
 *.pem
 *.key
+.terraform.lock.hcl.bak
+infra/*.plan

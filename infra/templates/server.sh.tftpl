@@ -1,0 +1,114 @@
+#!/bin/bash
+# k3s SERVER bootstrap (EC2 user-data, runs once at first boot).
+# Rendered by Terraform templatefile(): the lowercase variables below come from infra/compute.tf.
+set -euo pipefail
+exec > >(tee -a /var/log/campus-bootstrap.log) 2>&1
+echo "=== campus server bootstrap $(date -u) ==="
+
+PREFIX="${prefix}"
+REGION="${region}"
+PUBLIC_IP="${public_ip}"
+PRIVATE_CIDR="${private_subnet_cidr}"
+AWS=/snap/bin/aws
+
+# --- 1. NAT for the private subnet (systemd unit: survives Learner Lab stop/start) ---
+cat > /usr/local/sbin/campus-nat.sh <<NAT
+#!/bin/bash
+set -euo pipefail
+sysctl -w net.ipv4.ip_forward=1
+IFACE=\$(ip route show default | awk '{print \$5; exit}')
+iptables -t nat -C POSTROUTING -s $PRIVATE_CIDR -o "\$IFACE" -j MASQUERADE 2>/dev/null \
+  || iptables -t nat -A POSTROUTING -s $PRIVATE_CIDR -o "\$IFACE" -j MASQUERADE
+iptables -C FORWARD -s $PRIVATE_CIDR -j ACCEPT 2>/dev/null || iptables -I FORWARD -s $PRIVATE_CIDR -j ACCEPT
+iptables -C FORWARD -d $PRIVATE_CIDR -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null \
+  || iptables -I FORWARD -d $PRIVATE_CIDR -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+NAT
+chmod 755 /usr/local/sbin/campus-nat.sh
+cat > /etc/systemd/system/campus-nat.service <<'UNIT'
+[Unit]
+Description=NAT for the private subnet (campus k3s agent)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/campus-nat.sh
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now campus-nat.service
+
+# --- 2. packages: docker (CI image builds on the self-hosted runner), aws cli, jq ---
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y docker.io jq curl unzip git
+for i in 1 2 3 4 5 6; do snap install aws-cli --classic && break; echo "snap retry $i"; sleep 20; done
+usermod -aG docker ubuntu
+
+# --- 3. k3s server ---
+curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable sh -s - server \
+  --node-ip "$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')" \
+  --tls-san "$PUBLIC_IP" \
+  --node-label campus/role=edge \
+  --write-kubeconfig-mode 0600
+
+until kubectl get nodes >/dev/null 2>&1; do sleep 5; done
+mkdir -p /home/ubuntu/.kube /root/.kube
+cp /etc/rancher/k3s/k3s.yaml /home/ubuntu/.kube/config
+cp /etc/rancher/k3s/k3s.yaml /root/.kube/config
+chown -R ubuntu:ubuntu /home/ubuntu/.kube
+
+# --- 4. join token for the agent -> SSM Parameter Store (SecureString), never in Terraform state ---
+# The name contains this server's instance id, so a re-created agent never reads an old server's token.
+IMDS_TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+INSTANCE_ID=$(curl -sf -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+PARAM="/$PREFIX/k3s/$INSTANCE_ID/node-token"
+until [ -s /var/lib/rancher/k3s/server/node-token ]; do sleep 2; done
+$AWS ssm put-parameter --region "$REGION" --name "$PARAM" --type SecureString \
+  --overwrite --value "$(cat /var/lib/rancher/k3s/server/node-token)" >/dev/null
+echo "node token stored in SSM $PARAM"
+
+# --- 5. helm ---
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+# --- 6. ECR pull secret, refreshed every 6h (ECR tokens live 12h; no keys, instance role only) ---
+cat > /usr/local/sbin/campus-ecr-refresh.sh <<'ECR'
+#!/bin/bash
+set -euo pipefail
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+AWS=/snap/bin/aws
+REGION=us-east-1
+ACCOUNT=$($AWS sts get-caller-identity --query Account --output text)
+REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
+PASSWORD=$($AWS ecr get-login-password --region "$REGION")
+for ns in campus campus-staging; do
+  kubectl get ns "$ns" >/dev/null 2>&1 || kubectl create ns "$ns"
+  kubectl -n "$ns" create secret docker-registry ecr-pull \
+    --docker-server="$REGISTRY" --docker-username=AWS --docker-password="$PASSWORD" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+done
+echo "ecr-pull refreshed for $REGISTRY"
+ECR
+chmod 755 /usr/local/sbin/campus-ecr-refresh.sh
+cat > /etc/systemd/system/campus-ecr-refresh.service <<'UNIT'
+[Unit]
+Description=Refresh the ecr-pull image pull secret
+After=k3s.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/campus-ecr-refresh.sh
+UNIT
+cat > /etc/systemd/system/campus-ecr-refresh.timer <<'UNIT'
+[Unit]
+Description=Refresh ECR pull secret every 6 hours and at boot
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now campus-ecr-refresh.timer
+
+echo "=== campus server bootstrap done $(date -u) ==="

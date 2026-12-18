@@ -1,6 +1,6 @@
-# checkov configuration for the iac-scan gate in .github/workflows/ci.yml
+# checkov configuration for the iac-scan gate (.github/workflows/ci.yml).
 # Scans Terraform (infra/), Kubernetes manifests (k8s/), the Dockerfile and GitHub workflows.
-# Every skipped check must have a reason here (they are listed in the report, section 9).
+# Every check below is an ACCEPTED EXCEPTION; the reason is next to it (report, section 9).
 compact: true
 quiet: true
 framework:
@@ -11,4 +11,33 @@ framework:
 skip-path:
   - .venv
   - deploy/local # local docker-compose monitoring example from the template, not deployed
-skip-check: []
+skip-check:
+  # --- AWS (Learner Lab / cost) ---
+  - CKV_AWS_260 # port 80 open to 0.0.0.0/0 is the public web ingress (Traefik); HTTPS optional per assignment
+  - CKV_AWS_18 # S3 access logging: would need a third bucket; CloudTrail covers access audit in Learner Lab
+  - CKV_AWS_144 # S3 cross-region replication: Learner Lab allows only us-east-1
+  - CKV_AWS_145 # S3 KMS CMK: SSE-S3 (AES256) is enabled; customer KMS keys cost $1/month each
+  - CKV2_AWS_62 # S3 event notifications: nothing consumes them
+  - CKV_AWS_136 # ECR KMS CMK: AES256 encryption is enabled, CMK not needed for a course project
+  - CKV_AWS_149 # Secrets Manager CMK: AWS-managed key is used; CMK adds cost, no extra value here
+  - CKV2_AWS_57 # automatic rotation needs a Lambda; rotation is done and tested with ops/rotate-secret.sh
+  - CKV_AWS_158 # CloudWatch log group KMS: AWS-managed encryption at rest is on by default
+  - CKV_AWS_338 # 1-year log retention: we keep 7 days on purpose (cost, course project; see README Logging)
+  - CKV2_AWS_11 # VPC flow logs: extra CloudWatch cost; security groups are the control here
+  # --- Kubernetes ---
+  - CKV_K8S_21 # "default namespace": manifests have no namespace on purpose, kustomize overlays set it
+  - CKV_K8S_14 # image tag: the app image is a placeholder (CAMPUS_IMAGE) replaced by ops/deploy.sh with SHA/semver
+  - CKV_K8S_43 # image digests: images are pinned by version tag; ECR tags are immutable
+  - CKV_K8S_15 # pull policy Always: IfNotPresent + immutable tags; Always would fail when the ECR token expires
+  - CKV_K8S_23 # root containers: mysql/clickhouse entrypoints start as root and drop to their own user; fluent-bit reads root-owned /var/log
+  - CKV_K8S_40 # high UID: same third-party images as above
+  - CKV_K8S_22 # read-only root fs: databases and the backup job need writable paths
+  - CKV_K8S_28 # NET_RAW: database images need default caps to switch user (gosu); app drops ALL
+  - CKV_K8S_37 # capabilities: same as CKV_K8S_28
+  - CKV_K8S_35 # secrets as env: official mysql/clickhouse images read passwords from env; the app reads files
+  - CKV_K8S_8 # liveness probe: backup CronJob containers are short-lived jobs
+  - CKV_K8S_9 # readiness probe: same (CronJob)
+  - CKV_K8S_38 # SA token: fluent-bit needs it to read pod metadata from the API
+  - CKV2_K8S_6 # NetworkPolicy: not yet (next step in the report); DB users are already limited to the pod network
+  # --- GitHub Actions ---
+  - CKV_GHA_7 # rollback.yml takes a revision input on purpose; it is validated as a number

@@ -1,0 +1,33 @@
+#!/bin/bash
+# k3s AGENT bootstrap (private subnet, no public IP; internet only via the server's NAT).
+set -euo pipefail
+exec > >(tee -a /var/log/campus-bootstrap.log) 2>&1
+echo "=== campus agent bootstrap $(date -u) ==="
+
+PREFIX="${prefix}"
+REGION="${region}"
+SERVER_IP="${server_ip}"
+SERVER_ID="${server_id}"
+AWS=/snap/bin/aws
+
+# wait until the NAT instance gives us internet (up to ~20 min)
+for i in $(seq 1 120); do
+  curl -sfm 5 -o /dev/null https://get.k3s.io && break
+  echo "waiting for NAT/internet ($i)"; sleep 10
+done
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y jq curl
+for i in 1 2 3 4 5 6; do snap install aws-cli --classic && break; echo "snap retry $i"; sleep 20; done
+
+# join token written by the server into SSM Parameter Store
+until TOKEN=$($AWS ssm get-parameter --region "$REGION" --name "/$PREFIX/k3s/$SERVER_ID/node-token" \
+  --with-decryption --query Parameter.Value --output text 2>/dev/null); do
+  echo "waiting for the k3s join token in SSM"; sleep 10
+done
+
+curl -sfL https://get.k3s.io | INSTALL_K3S_CHANNEL=stable K3S_URL="https://$SERVER_IP:6443" K3S_TOKEN="$TOKEN" \
+  sh -s - agent --node-ip "$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')" --node-label campus/role=data
+
+echo "=== campus agent bootstrap done $(date -u) ==="
