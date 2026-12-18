@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 env:
-  # personal variant: password policy
+  # personal variant: password policy (min 13, symbol not required).
+  # Do NOT lower it: the password-policy gate blocks weaker settings (see PR "lower min length to 8").
   PASSWORD_MIN_LENGTH: "13"
   PASSWORD_REQUIRE_SYMBOL: "false"
   TRIVY_VERSION: "0.76.1"
