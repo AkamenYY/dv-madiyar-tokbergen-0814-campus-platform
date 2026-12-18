@@ -1,0 +1,36 @@
+# Manual rollback (Actions -> rollback -> Run workflow). Production needs the same approval as a release.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Environment"
+        type: choice
+        options: [prod, staging]
+        default: prod
+      revision:
+        description: "Revision number from rollout history (empty = previous revision)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rollback-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: [self-hosted, campus]
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Roll back
+        env:
+          TARGET: ${{ inputs.target }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          if [ -n "$REVISION" ] && ! [[ "$REVISION" =~ ^[0-9]+$ ]]; then echo "revision must be a number"; exit 1; fi
+          ops/rollback.sh "$TARGET" $REVISION

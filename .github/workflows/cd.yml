@@ -1,0 +1,52 @@
+# CD to STAGING on every merge to main:
+#   build -> push to ECR tagged with the git SHA (immutable, never "latest") -> deploy to campus-staging.
+# Runs on the self-hosted runner on the k3s server: AWS access through the instance role
+# (LabInstanceProfile), so there are NO cloud keys in GitHub secrets. Pull requests never
+# run on this runner (only push to main / tags / manual dispatch).
+name: cd
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  ECR_NAME: dv-madiyar-tokbergen-0814-campus-app
+  AWS_DEFAULT_REGION: us-east-1
+
+jobs:
+  build-push-deploy-staging:
+    runs-on: [self-hosted, campus]
+    environment: staging
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build image
+        run: docker build --pull -t "campus-app:${GITHUB_SHA}" .
+
+      - name: Push to ECR (tag = git SHA)
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="${ACCOUNT}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          if aws ecr describe-images --repository-name "$ECR_NAME" --image-ids "imageTag=${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "image ${GITHUB_SHA} already in ECR (tags are immutable), skipping push"
+          else
+            docker tag "campus-app:${GITHUB_SHA}" "${REGISTRY}/${ECR_NAME}:${GITHUB_SHA}"
+            docker push "${REGISTRY}/${ECR_NAME}:${GITHUB_SHA}"
+          fi
+          docker image ls "campus-app:${GITHUB_SHA}" --format 'image size: {{.Size}}'
+
+      - name: Deploy to staging
+        run: ops/deploy.sh staging "${GITHUB_SHA}" "${GITHUB_SHA}"
+
+      - name: Clean up old local images
+        if: always()
+        run: docker image prune -af --filter "until=48h" >/dev/null || true
