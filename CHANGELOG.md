@@ -2,6 +2,10 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [SemVer](https://semver.org/).
 
+## [1.2.0] — 2026-12-18
+### Added
+- Home page shows how many guest lectures are scheduled ("Upcoming guest lectures (N)").
+
 ## [1.1.1] — 2026-12-18
 ### Fixed
 - After `kubectl rollout undo`, `/info` reported the newer version: release metadata (`APP_VERSION`, `GIT_SHA`)
