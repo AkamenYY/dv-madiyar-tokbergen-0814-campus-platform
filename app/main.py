@@ -104,10 +104,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def home():
+        try:
+            with db.session() as s:
+                rows = s.scalars(select(Item).order_by(Item.id).limit(20)).all()
+                lectures = "".join(
+                    f"<li><b>{html.escape(i.title)}</b> — {html.escape(i.description)}</li>" for i in rows
+                )
+        except Exception:  # the page must render even when the database is down
+            log.warning("home: could not load lectures")
+            lectures = "<li>lectures are temporarily unavailable</li>"
         return (
             f"<!doctype html><title>{html.escape(settings.app_name)}</title>"
             f"<h1>{html.escape(settings.app_name)}</h1>"
             f"<p>Owner: <b>{html.escape(settings.app_owner)}</b></p>"
+            f"<h2>Upcoming guest lectures</h2><ul>{lectures or '<li>no lectures yet</li>'}</ul>"
             f"<p>Version {html.escape(settings.app_version)} · served by {html.escape(HOSTNAME)}</p>"
         )
 

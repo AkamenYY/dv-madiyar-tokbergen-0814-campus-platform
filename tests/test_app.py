@@ -33,6 +33,14 @@ def test_home_and_info_show_owner(client):
     assert info["db_engine"] == "sqlite"
 
 
+def test_home_lists_lectures(client):
+    assert "no lectures yet" in client.get("/").text
+    client.post("/api/items", json={"title": "Kubernetes <in> prod", "description": "room 401"})
+    page = client.get("/").text
+    assert "Kubernetes &lt;in&gt; prod" in page
+    assert "room 401" in page
+
+
 def test_items_crud(client):
     r = client.post("/api/items", json={"title": "Lab 1", "description": "docker"})
     assert r.status_code == 201
