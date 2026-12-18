@@ -1,0 +1,52 @@
+# Alert rules. Variant thresholds: alert_error_rate_pct = 3, alert_p95_ms = 700.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: campus-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: campus.rules
+      rules:
+        - alert: CampusHighErrorRate
+          expr: |
+            100 * sum(rate(http_requests_total{namespace="campus", status=~"5.."}[5m]))
+              / clamp_min(sum(rate(http_requests_total{namespace="campus"}[5m])), 0.001) > 3
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "campus-app 5xx rate above 3%"
+            description: "{{ $value | humanize }}% of requests return 5xx (threshold 3%)."
+        - alert: CampusHighLatencyP95
+          expr: |
+            1000 * histogram_quantile(0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{namespace="campus", route!="/metrics"}[5m]))) > 700
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "campus-app p95 latency above 700 ms"
+            description: "p95 latency is {{ $value | humanize }} ms (threshold 700 ms)."
+        - alert: CampusDatabaseDown
+          expr: max(mysql_up{namespace="campus"}) == 0 or absent(mysql_up{namespace="campus"})
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "MySQL is down"
+            description: "mysqld-exporter reports MySQL as unreachable (or the exporter is gone)."
+        - alert: CampusAppReplicasUnavailable
+          expr: kube_deployment_status_replicas_available{namespace="campus", deployment="campus-app"} < 2
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Fewer than 2 campus-app replicas available"
+        - alert: CampusBackupFailed
+          expr: sum(kube_job_status_failed{namespace="campus", job_name=~"mysql-backup.*"}) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "A MySQL backup job failed"

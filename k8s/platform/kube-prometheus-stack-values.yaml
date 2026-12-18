@@ -1,0 +1,67 @@
+# Helm values for kube-prometheus-stack (release "monitoring", namespace monitoring).
+# Installed by ops/install-platform.sh; grafana host is set there with --set.
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    # pick up ServiceMonitors / PrometheusRules from every namespace, without helm labels
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 1Gi }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
+
+grafana:
+  admin:
+    existingSecret: grafana-admin # synced from AWS Secrets Manager by ESO
+    userKey: admin-user
+    passwordKey: admin-password
+  envFromSecret: grafana-env # CH_GRAFANA_PASSWORD for the ClickHouse datasource
+  plugins:
+    - grafana-clickhouse-datasource
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+  additionalDataSources:
+    - name: ClickHouse
+      type: grafana-clickhouse-datasource
+      uid: clickhouse
+      jsonData:
+        host: clickhouse.campus.svc.cluster.local
+        port: 8123
+        protocol: http
+        username: grafana_ro
+        defaultDatabase: campus
+      secureJsonData:
+        password: ${CH_GRAFANA_PASSWORD}
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+# k3s runs these inside the k3s binary; there is nothing separate to scrape
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+defaultRules:
+  rules:
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+    etcd: false

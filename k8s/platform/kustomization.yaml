@@ -1,0 +1,19 @@
+# Cluster-wide platform pieces, applied by ops/install-platform.sh after the Helm charts
+# (External Secrets Operator, kube-prometheus-stack) are installed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - cluster-secret-store.yaml
+  - monitoring-secrets.yaml
+  - prometheus-rules.yaml
+  - fluent-bit.yaml
+configMapGenerator:
+  - name: grafana-dashboards-campus
+    namespace: monitoring
+    files:
+      - dashboards/campus-red.json
+      - dashboards/clickhouse-events.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
