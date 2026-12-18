@@ -13,7 +13,7 @@ permissions:
 
 env:
   # personal variant: password policy
-  PASSWORD_MIN_LENGTH: "13"
+  PASSWORD_MIN_LENGTH: "8"
   PASSWORD_REQUIRE_SYMBOL: "false"
   TRIVY_VERSION: "0.76.1"
   GITLEAKS_VERSION: "8.30.1"
