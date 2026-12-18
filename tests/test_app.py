@@ -34,11 +34,14 @@ def test_home_and_info_show_owner(client):
 
 
 def test_home_lists_lectures(client):
-    assert "no lectures yet" in client.get("/").text
+    first = client.get("/").text
+    assert "no lectures yet" in first
+    assert "Upcoming guest lectures (0)" in first
     client.post("/api/items", json={"title": "Kubernetes <in> prod", "description": "room 401"})
     page = client.get("/").text
     assert "Kubernetes &lt;in&gt; prod" in page
     assert "room 401" in page
+    assert "Upcoming guest lectures (1)" in page
 
 
 def test_items_crud(client):
