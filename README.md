@@ -83,6 +83,7 @@ k8s/platform            ClusterSecretStore, alert rules, Grafana dashboards, Flu
 ops/                    backup, restore, healthcheck, deploy, rollback, drills, rotation, demos
 .github/workflows       ci.yml (PR gates), cd.yml (main → staging), release.yml (tag → prod), rollback.yml
 docs/adr                architecture decisions
+docs/postmortem         incident write-ups (rollback drill findings)
 ```
 
 ## Deploy from zero
@@ -179,7 +180,10 @@ buckets and the secret, is removed; state bucket stays). The destroy log is reco
 ## Decisions
 
 [docs/adr/](docs/adr/) — k3s on two EC2 VMs, NAT instance instead of NAT gateway, SQLite staging, External
-Secrets with the instance role, self-hosted runner, CloudWatch via Fluent Bit.
+Secrets with the instance role, self-hosted runner, CloudWatch via Fluent Bit, S3 buckets via the AWS CLI
+(Learner Lab SCP).
+
+[docs/postmortem/](docs/postmortem/) — incidents found during drills (0001: version label after rollback).
 
 ---
 

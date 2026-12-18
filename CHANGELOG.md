@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [SemVer](https://semver.org/).
 
+## [1.1.1] — 2026-12-18
+### Fixed
+- After `kubectl rollout undo`, `/info` reported the newer version: release metadata (`APP_VERSION`, `GIT_SHA`)
+  moved from the ConfigMap to the pod template, so it rolls back with the image (postmortem 0001).
+
 ## [1.1.0] — 2026-12-18
 ### Added
 - Home page lists the upcoming guest lectures from the database (HTML-escaped; still renders if the DB is down).

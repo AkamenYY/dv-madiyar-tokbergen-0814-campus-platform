@@ -5,8 +5,6 @@ metadata:
 data:
   APP_NAME: "Guest Lectures (staging)"
   APP_OWNER: "Madiyar Tokbergen"
-  APP_VERSION: "APP_VERSION_VALUE"
-  GIT_SHA: "GIT_SHA_VALUE"
   DB_URL: "sqlite:////data/campus.db"
   STORAGE_BACKEND: "local"
   BUCKET: "/data/uploads"

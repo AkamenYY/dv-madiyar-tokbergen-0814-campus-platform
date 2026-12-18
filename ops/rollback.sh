@@ -25,3 +25,6 @@ fi
 kubectl -n "$NS" rollout status deployment/campus-app --timeout=5m
 log "now running image:"
 kubectl -n "$NS" get deployment campus-app -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+log "now reporting version:"
+kubectl -n "$NS" get deployment campus-app \
+  -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}'
