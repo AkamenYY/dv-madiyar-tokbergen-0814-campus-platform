@@ -45,6 +45,13 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+          env:
+            # Release metadata lives in the pod template (not the ConfigMap), so `kubectl rollout undo`
+            # restores it together with the image (postmortem 0001).
+            - name: APP_VERSION
+              value: "APP_VERSION_VALUE"
+            - name: GIT_SHA
+              value: "GIT_SHA_VALUE"
           envFrom:
             - configMapRef:
                 name: campus-app-config
