@@ -1,0 +1,14 @@
+# PRODUCTION: namespace campus. Deployed by .github/workflows/release.yml on a v* tag,
+# after manual approval of the "production" GitHub Environment.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: campus
+resources:
+  - namespace.yaml
+  - ../../base
+  - ../../database
+  - configmap.yaml
+  - externalsecret.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - servicemonitor.yaml

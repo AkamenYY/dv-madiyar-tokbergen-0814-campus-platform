@@ -1,0 +1,28 @@
+# STAGING: namespace campus-staging, deployed automatically on every merge to main
+# (.github/workflows/cd.yml). One replica with SQLite: proves the new image boots and
+# answers before it can be promoted to production, without a second MySQL (ADR 0003).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: campus-staging
+resources:
+  - namespace.yaml
+  - ../../base
+  - configmap.yaml
+  - externalsecret.yaml
+patches:
+  - target: { kind: Deployment, name: campus-app }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: { name: data, emptyDir: {} }
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: data, mountPath: /data }
+  - target: { kind: Ingress, name: campus-app }
+    patch: |-
+      - op: add
+        path: /spec/rules/0/host
+        value: STAGING_HOST

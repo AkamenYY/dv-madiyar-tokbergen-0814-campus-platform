@@ -1,0 +1,75 @@
+# Variant: backup_cron_utc = "15 5 * * *", backup_retention_days = 7 (S3 lifecycle in infra/storage.tf).
+# Both containers run the same ops/backup.sh (ConfigMap ops-scripts, created by ops/deploy.sh):
+#   1) dump   (mysql image)   -> gzip + integrity check into an emptyDir
+#   2) upload (aws-cli image) -> s3://<prefix>-backups/mysql/ using the node's instance role (no keys)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mysql-backup
+spec:
+  schedule: "15 5 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: mysql-backup
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: dump
+              image: mysql:8.4.6
+              imagePullPolicy: IfNotPresent
+              command: ["bash", "/scripts/backup.sh", "dump", "/backup"]
+              env:
+                - name: MYSQL_HOST
+                  value: mysql
+                - name: MYSQL_USER
+                  value: admin
+                - name: MYSQL_PASSWORD
+                  valueFrom: { secretKeyRef: { name: mysql-secrets, key: MYSQL_ADMIN_PASSWORD } }
+                - name: DB_NAME
+                  value: campus
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                - { name: scripts, mountPath: /scripts }
+          containers:
+            - name: upload
+              image: amazon/aws-cli:2.22.0
+              imagePullPolicy: IfNotPresent
+              command: ["bash", "/scripts/backup.sh", "upload", "/backup"]
+              env:
+                - name: BACKUP_BUCKET
+                  value: dv-madiyar-tokbergen-0814-backups
+                - name: AWS_DEFAULT_REGION
+                  value: us-east-1
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { cpu: 500m, memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                - { name: scripts, mountPath: /scripts }
+          volumes:
+            - name: backup
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: ops-scripts
+                defaultMode: 0755

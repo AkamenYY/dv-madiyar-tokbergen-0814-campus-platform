@@ -1,0 +1,10 @@
+# campus-app (Guest Lectures): Deployment + Service + Ingress, shared by both environments.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: campus-platform
+resources:
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
