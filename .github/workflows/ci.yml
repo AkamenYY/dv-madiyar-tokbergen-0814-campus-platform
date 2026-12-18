@@ -1,5 +1,6 @@
-# Starting point only: lint + tests. Extending it (build, security scans,
-# push to a registry, deploy, rollback) is part of your project.
+# CI on every pull request and on main: lint + tests + security gates.
+# Every job here is a required status check on main (ruleset "protect-main"),
+# so any failing gate blocks the merge.
 name: ci
 
 on:
@@ -9,6 +10,15 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # personal variant: password policy
+  PASSWORD_MIN_LENGTH: "13"
+  PASSWORD_REQUIRE_SYMBOL: "false"
+  TRIVY_VERSION: "0.76.1"
+  GITLEAKS_VERSION: "8.30.1"
+  CHECKOV_VERSION: "3.2.459"
+  PIP_AUDIT_VERSION: "2.10.1"
 
 jobs:
   test:
@@ -23,3 +33,69 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check . && ruff format --check .
       - run: pytest -q
+
+  password-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # weak examples must be rejected, strong ones accepted (exit 1 otherwise)
+      - run: python scripts/check_password_policy.py
+
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "pip-audit==${PIP_AUDIT_VERSION}"
+      # fails on any known vulnerability in the pinned runtime dependencies
+      - run: pip-audit -r requirements.txt --strict --progress-spinner off
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, not only the last commit
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+      - name: Scan the whole git history
+        run: /tmp/gitleaks git --redact --verbose --exit-code 1 .
+
+  trivy-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t campus-app:ci .
+      - name: Install trivy
+        run: |
+          curl -sSfL -o /tmp/trivy.tgz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+      - name: Scan image (fail on HIGH/CRITICAL with a fix available)
+        run: |
+          /tmp/trivy image --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress campus-app:ci
+      - name: Report image size
+        run: |
+          docker image ls campus-app:ci --format 'image size: {{.Size}}'
+
+  iac-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "checkov==${CHECKOV_VERSION}"
+      # Terraform, Kubernetes manifests, Dockerfile and workflows.
+      # Accepted exceptions live in .checkov.yaml, each with a reason.
+      - run: checkov -d . --config-file .checkov.yaml

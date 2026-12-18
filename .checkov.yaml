@@ -1,0 +1,14 @@
+# checkov configuration for the iac-scan gate in .github/workflows/ci.yml
+# Scans Terraform (infra/), Kubernetes manifests (k8s/), the Dockerfile and GitHub workflows.
+# Every skipped check must have a reason here (they are listed in the report, section 9).
+compact: true
+quiet: true
+framework:
+  - terraform
+  - kubernetes
+  - dockerfile
+  - github_actions
+skip-path:
+  - .venv
+  - deploy/local # local docker-compose monitoring example from the template, not deployed
+skip-check: []
