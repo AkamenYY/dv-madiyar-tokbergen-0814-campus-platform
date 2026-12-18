@@ -32,11 +32,11 @@ output "ecr_repository_url" {
 }
 
 output "backups_bucket" {
-  value = aws_s3_bucket.backups.bucket
+  value = local.buckets.backups
 }
 
 output "files_bucket" {
-  value = aws_s3_bucket.files.bucket
+  value = local.buckets.files
 }
 
 output "secret_name" {
