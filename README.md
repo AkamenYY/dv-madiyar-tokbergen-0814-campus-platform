@@ -66,7 +66,9 @@ flowchart LR
   **AWS Systems Manager Session Manager** through the instance role.
 - **Private:** the agent node has no public IP; MySQL and ClickHouse run there (`nodeSelector campus/role=data`)
   and are only reachable inside the cluster. MySQL users are restricted to the pod network `10.42.%`.
-- **No cloud keys** on VMs, in pods or in GitHub: everything uses `LabInstanceProfile` (IMDSv2, hop limit 2 so pods can use it).
+- **No cloud keys** on VMs or in pods: they use `LabInstanceProfile` (IMDSv2, hop limit 2 so pods can use it).
+  GitHub holds only the **short-lived Learner Lab session credentials**, used for one step (ECR push), because
+  LabRole is read-only on ECR (ADR 0005). `ops/gh-set-lab-creds.sh` refreshes them every session.
 
 ## Repository layout
 
@@ -104,6 +106,8 @@ git clone https://github.com/AkamenYY/dv-madiyar-tokbergen-0814-campus-platform.
 kubectl get nodes                                    # 2 nodes Ready
 ops/install-platform.sh                              # ESO, Prometheus/Grafana, alerts, dashboards, Fluent Bit
 ops/install-runner.sh <token>                        # GitHub → Settings → Actions → Runners → New runner
+# back on the laptop: copy the current lab session credentials into GitHub secrets (every new session)
+ops/gh-set-lab-creds.sh
 
 # 4. deploy: push to main → staging; tag → production (needs approval)
 git tag v1.0.0 && git push origin v1.0.0             # approve in GitHub → Actions → release
