@@ -4,7 +4,10 @@ FROM python:3.12-slim AS build
 WORKDIR /build
 RUN python -m venv /venv
 COPY requirements.txt .
-RUN /venv/bin/pip install --no-cache-dir -r requirements.txt
+# --no-compile: no .pyc files in the image (smaller; PYTHONDONTWRITEBYTECODE=1 at runtime anyway)
+RUN /venv/bin/pip install --no-cache-dir --no-compile -r requirements.txt \
+ && find /venv -type d -name '__pycache__' -prune -exec rm -rf {} + \
+ && rm -rf /venv/lib/python3.12/site-packages/botocore/data/*/*/examples-1.json
 
 # --- runtime stage: only the venv + the app, running as non-root ---
 FROM python:3.12-slim

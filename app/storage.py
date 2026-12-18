@@ -47,6 +47,8 @@ class S3Storage:
 
 
 class GCSStorage:
+    """Needs `pip install google-cloud-storage` (not in the image: this deployment is on AWS)."""
+
     def __init__(self, bucket: str):
         from google.cloud import storage
 
